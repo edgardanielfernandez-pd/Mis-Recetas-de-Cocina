@@ -21,7 +21,7 @@ supabase = init_supabase()
 # --- SEGURIDAD: MODO ADMINISTRADOR ---
 admin_pwd = st.secrets.get("ADMIN_PASSWORD", "admin123")
 st.sidebar.title("🔐 Acceso")
-password_ingresada = st.sidebar.text_input("Clave de Administrador", type="password")
+password_ingresada = st.sidebar.text_input("Clave de Administrador", type="password", autocomplete="off")
 es_admin = (password_ingresada == admin_pwd)
 
 if es_admin:
@@ -208,8 +208,12 @@ with tab_ver:
                             edit_pasos = st.text_area("Instrucciones", value=row.get('pasos') if row.get('pasos') else "")
                             
                             st.markdown("##### Modificar o Cargar Video")
-                            edit_video_url = st.text_input("Enlace web de video (dejar vacío si vas a subir archivo)", value=row.get('origen_video', '') if row.get('tipo_video') == 'enlace' else "")
+                            edit_video_url = st.text_input(
+                                "Enlace web de video (deja vacío para quitar el enlace o si vas a subir archivo)", 
+                                value=row.get('origen_video', '') if row.get('tipo_video') == 'enlace' else ""
+                            )
                             edit_video_file = st.file_uploader("O subir/reemplazar video desde la PC (.mp4, .mov)", type=["mp4", "mov", "avi", "mkv"])
+                            quitar_video = st.checkbox("🗑️ Quitar video actual de esta receta")
                             
                             col_btn1, col_btn2 = st.columns([1, 1])
                             with col_btn1:
@@ -221,7 +225,10 @@ with tab_ver:
                                 nuevo_tipo_video = row.get('tipo_video', 'ninguno')
                                 nuevo_origen_video = row.get('origen_video', '')
                                 
-                                if edit_video_file is not None:
+                                if quitar_video:
+                                    nuevo_tipo_video = "ninguno"
+                                    nuevo_origen_video = ""
+                                elif edit_video_file is not None:
                                     nombre_archivo_seguro = f"{edit_nombre.strip().replace(' ', '_').lower()}_{edit_video_file.name}"
                                     ruta_guardado = os.path.join(CARPETA_VIDEOS, nombre_archivo_seguro)
                                     with open(ruta_guardado, "wb") as f:
@@ -231,6 +238,10 @@ with tab_ver:
                                 elif edit_video_url.strip():
                                     nuevo_tipo_video = "enlace"
                                     nuevo_origen_video = edit_video_url.strip()
+                                elif row.get('tipo_video') == 'enlace' and not edit_video_url.strip():
+                                    # Si antes tenía un enlace y ahora el campo quedó vacío, lo borra
+                                    nuevo_tipo_video = "ninguno"
+                                    nuevo_origen_video = ""
 
                                 supabase.table("recetas").update({
                                     "nombre": edit_nombre.strip(),
