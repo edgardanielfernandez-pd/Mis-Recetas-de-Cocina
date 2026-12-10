@@ -33,6 +33,23 @@ def obtener_todas_recetas():
     res = supabase.table("recetas").select("*").order("nombre").execute()
     return pd.DataFrame(res.data) if res.data else pd.DataFrame()
 
+def mostrar_video_seguro(row, mostrar_aviso_vacio=True):
+    origen = str(row.get('origen_video') or '').strip()
+    tipo = row.get('tipo_video', 'ninguno')
+
+    if origen and origen.lower() != 'none':
+        if tipo == 'local' and os.path.exists(origen):
+            st.video(origen)
+        elif tipo == 'enlace' and origen.startswith("http"):
+            try:
+                st.video(origen)
+            except Exception:
+                st.warning("⚠️ No se pudo cargar el enlace del video.")
+        else:
+            st.warning("⚠️ Este video apunta a un archivo local de la PC o a un enlace inválido. Edita la receta para asignar el link de YouTube.")
+    elif mostrar_aviso_vacio:
+        st.info("Sin video asignado.")
+
 # --- ESTILOS VISUALES ---
 st.markdown("""
 <style>
@@ -182,15 +199,7 @@ with tab_ver:
 
                     with col_media:
                         st.markdown("#### 🎥 Video")
-                        if row.get('origen_video'):
-                            if row.get('tipo_video') == 'local' and os.path.exists(row['origen_video']):
-                                st.video(row['origen_video'])
-                            elif row.get('tipo_video') == 'enlace':
-                                st.video(row['origen_video'])
-                            else:
-                                st.warning("Video local no encontrado en la carpeta VIDEOS.")
-                        else:
-                            st.info("Sin video asignado.")
+                        mostrar_video_seguro(row, mostrar_aviso_vacio=True)
 
                 # --- MODO EDICIÓN (SOLO ADMINISTRADOR) ---
                 if es_admin:
@@ -208,9 +217,10 @@ with tab_ver:
                             edit_pasos = st.text_area("Instrucciones", value=row.get('pasos') if row.get('pasos') else "")
                             
                             st.markdown("##### Modificar o Cargar Video")
+                            valor_url_actual = row.get('origen_video', '') if (row.get('tipo_video') == 'enlace' and str(row.get('origen_video', '')).startswith('http')) else ""
                             edit_video_url = st.text_input(
                                 "Enlace web de video (deja vacío para quitar el enlace o si vas a subir archivo)", 
-                                value=row.get('origen_video', '') if row.get('tipo_video') == 'enlace' else ""
+                                value=valor_url_actual
                             )
                             edit_video_file = st.file_uploader("O subir/reemplazar video desde la PC (.mp4, .mov)", type=["mp4", "mov", "avi", "mkv"])
                             quitar_video = st.checkbox("🗑️ Quitar video actual de esta receta")
@@ -239,7 +249,6 @@ with tab_ver:
                                     nuevo_tipo_video = "enlace"
                                     nuevo_origen_video = edit_video_url.strip()
                                 elif row.get('tipo_video') == 'enlace' and not edit_video_url.strip():
-                                    # Si antes tenía un enlace y ahora el campo quedó vacío, lo borra
                                     nuevo_tipo_video = "ninguno"
                                     nuevo_origen_video = ""
 
@@ -296,11 +305,7 @@ with tab_indice:
                     with col2:
                         st.markdown("##### Preparación")
                         st.write(row.get('pasos') if row.get('pasos') else "Sin pasos.")
-                        if row.get('origen_video'):
-                            if row.get('tipo_video') == 'local' and os.path.exists(row['origen_video']):
-                                st.video(row['origen_video'])
-                            elif row.get('tipo_video') == 'enlace':
-                                st.video(row['origen_video'])
+                        mostrar_video_seguro(row, mostrar_aviso_vacio=False)
 
 # ========================================================
 # TAB 3: AGREGAR NUEVA RECETA (SOLO ADMINISTRADOR)
@@ -316,116 +321,4 @@ if es_admin:
             with col_c1:
                 tipo_sabor = st.selectbox("Sabor *", ["Salada", "Dulce"])
             with col_c2:
-                metodo_coccion = st.selectbox("Método de cocción *", OPCIONES_METODO)
-                
-            ingredientes = st.text_area("Ingredientes (separados por coma, ej: 500 gr harina, 10 gr sal) *")
-            pasos = st.text_area("Instrucciones / Paso a paso")
-            
-            st.markdown("#### Opciones de Video")
-            video_url = st.text_input("Enlace web de video (YouTube, TikTok, Instagram - Opcional)")
-            video_subido = st.file_uploader("O subir archivo de video (.mp4, .mov)", type=["mp4", "mov", "avi", "mkv"])
-                
-            probada_inicial = st.checkbox("¿Ya la probaste y es para repetir?")
-            
-            btn_guardar = st.form_submit_button("💾 Guardar Receta", type="primary")
-            
-            if btn_guardar:
-                if not nombre.strip() or not ingredientes.strip():
-                    st.error("Por favor completa al menos el nombre y los ingredientes.")
-                else:
-                    tipo_final = "ninguno"
-                    origen_final = ""
-                    
-                    if video_subido is not None:
-                        nombre_archivo_seguro = f"{nombre.strip().replace(' ', '_').lower()}_{video_subido.name}"
-                        ruta_guardado = os.path.join(CARPETA_VIDEOS, nombre_archivo_seguro)
-                        with open(ruta_guardado, "wb") as f:
-                            f.write(video_subido.getbuffer())
-                        tipo_final = "local"
-                        origen_final = ruta_guardado
-                    elif video_url.strip():
-                        tipo_final = "enlace"
-                        origen_final = video_url.strip()
-                    
-                    supabase.table("recetas").insert({
-                        "nombre": nombre.strip(),
-                        "tipo_sabor": tipo_sabor,
-                        "metodo_coccion": metodo_coccion,
-                        "es_airfryer": 1 if metodo_coccion == "Freidora de aire" else 0,
-                        "ingredientes": ingredientes.strip().lower(),
-                        "pasos": pasos.strip(),
-                        "tipo_video": tipo_final,
-                        "origen_video": origen_final,
-                        "probada": 1 if probada_inicial else 0
-                    }).execute()
-
-                    st.success(f"¡Receta '{nombre}' guardada con éxito!")
-                    st.rerun()
-
-# ========================================================
-# TAB 4: BUSCADOR POR DESPENSA
-# ========================================================
-with tab_despensa:
-    st.subheader("¿Qué tienes en casa?")
-    ingredientes_disponibles = st.text_input("Ingresa los ingredientes que tienes (ej: huevo, queso, harina)")
-    
-    col_d1, col_d2 = st.columns(2)
-    with col_d1:
-        solo_probadas = st.checkbox("Mostrar únicamente recetas probadas", value=False)
-    with col_d2:
-        filtro_metodo_despensa = st.selectbox("Filtrar por método:", ["Todos"] + OPCIONES_METODO)
-    
-    if ingredientes_disponibles:
-        set_casa = {item.strip().lower() for item in ingredientes_disponibles.split(",") if item.strip()}
-        
-        todas_df = obtener_todas_recetas()
-        if not todas_df.empty:
-            if solo_probadas:
-                todas_df = todas_df[todas_df['probada'] == 1]
-            if filtro_metodo_despensa != "Todos":
-                todas_df = todas_df[todas_df['metodo_coccion'] == filtro_metodo_despensa]
-                
-            completas = []
-            parciales = []
-            
-            for _, fila in todas_df.iterrows():
-                items_receta = [i.strip().lower() for i in str(fila.get('ingredientes', '')).split(",") if i.strip()]
-                ingredientes_presentes = 0
-                faltantes = []
-                
-                for ing_receta in items_receta:
-                    if any(ing_casa in ing_receta for ing_casa in set_casa):
-                        ingredientes_presentes += 1
-                    else:
-                        faltantes.append(ing_receta)
-                
-                total_ing = len(items_receta)
-                if total_ing > 0:
-                    porcentaje = (ingredientes_presentes / total_ing) * 100
-                    if porcentaje == 100:
-                        completas.append((fila, faltantes))
-                    elif ingredientes_presentes > 0:
-                        parciales.append((fila, faltantes, porcentaje))
-            
-            if completas:
-                st.success(f"🎉 **¡Recetas listas para cocinar ({len(completas)})!**")
-                for r, _ in completas:
-                    tipo_txt = f"{r.get('tipo_sabor')} | {r.get('metodo_coccion')}"
-                    with st.expander(f"🟢 {r['nombre']} ({tipo_txt})"):
-                        st.write(f"**Ingredientes:** {r.get('ingredientes')}")
-                        st.write(f"**Pasos:** {r.get('pasos')}")
-                        if r.get('origen_video'):
-                            st.video(r['origen_video'])
-                            
-            if parciales:
-                st.markdown("### 🟡 Recetas a las que les falta poco:")
-                parciales.sort(key=lambda x: x[2], reverse=True)
-                for r, faltantes, pct in parciales:
-                    tipo_txt = f"{r.get('tipo_sabor')} | {r.get('metodo_coccion')}"
-                    with st.expander(f"🟡 {r['nombre']} ({tipo_txt}) — Coincidencia: {pct:.0f}%"):
-                        st.write(f"**Te falta:** {', '.join(faltantes)}")
-                        st.write(f"**Ingredientes:** {r.get('ingredientes')}")
-                        if r.get('origen_video'):
-                            st.video(r['origen_video'])
-        else:
-            st.info("No hay recetas disponibles.")
+                metodo_coccion = st.selectbox
